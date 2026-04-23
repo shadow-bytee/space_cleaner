@@ -1,0 +1,54 @@
+{
+  "scan_roots": [
+    "C:\\"
+  ],
+  "protected_paths": [
+    "C:\\Windows",
+    "C:\\Program Files",
+    "C:\\Program Files (x86)",
+    "C:\\ProgramData",
+    "C:\\Users\\Acer\\AppData\\Roaming\\Microsoft"
+  ],
+  "junk_extensions": [
+    ".tmp",
+    ".temp",
+    ".log",
+    ".old",
+    ".bak",
+    ".dmp",
+    ".cache"
+  ],
+  "junk_path_keywords": [
+    "\\temp\\",
+    "\\cache\\",
+    "\\__pycache__\\",
+    "\\npm-cache\\",
+    "\\thumbnails\\",
+    "\\crashdumps\\"
+  ],
+  "cache_cleanup_paths": [
+    "C:\\Users\\Acer\\AppData\\Local\\Temp",
+    "C:\\Users\\Acer\\AppData\\Local\\Temp",
+    "C:\\Users\\Acer\\AppData\\Local\\pip\\Cache",
+    "C:\\Users\\Acer\\AppData\\Local\\NVIDIA\\DXCache",
+    "C:\\Users\\Acer\\AppData\\Local\\NVIDIA\\GLCache",
+    "C:\\Users\\Acer\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Cache",
+    "C:\\Users\\Acer\\AppData\\Local\\Microsoft\\Edge\\User Data\\Default\\Cache"
+  ],
+  "ignore_file_patterns": [
+    "*.sys",
+    "*/pagefile.sys",
+    "*/hiberfil.sys",
+    "*/swapfile.sys"
+  ],
+  "bulk_delete_dir_patterns": [
+    "*/unity/*/library",
+    "*/__pycache__"
+  ],
+  "min_size_mb": 20,
+  "min_days_unused": 30,
+  "min_score": 40,
+  "cleanup_min_age_days": 2,
+  "max_files": 0,
+  "scan_entire_disk": true
+}

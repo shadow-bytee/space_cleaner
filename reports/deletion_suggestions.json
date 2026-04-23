@@ -1,0 +1,33 @@
+{
+  "stats": {
+    "scanned_files": 18,
+    "selected_candidates": 2,
+    "total_candidate_size_mb": 0.06,
+    "skipped_paths": 0,
+    "errors": 0
+  },
+  "candidates": [
+    {
+      "path": "C:\\Users\\Acer\\Desktop\\space_cleaner\\smart_cleaner",
+      "size_mb": 0.05,
+      "days_unused": 0,
+      "score": 10,
+      "reasons": [
+        "папка предложена к удалению целиком по шаблону"
+      ],
+      "target_type": "directory",
+      "selected": false
+    },
+    {
+      "path": "C:\\Users\\Acer\\Desktop\\space_cleaner\\__pycache__",
+      "size_mb": 0.01,
+      "days_unused": 0,
+      "score": 10,
+      "reasons": [
+        "папка предложена к удалению целиком по шаблону"
+      ],
+      "target_type": "directory",
+      "selected": false
+    }
+  ]
+}
