@@ -8,6 +8,7 @@ from pathlib import Path
 from smart_cleaner import (
     load_or_create_config,
     scan_candidates,
+    ScanStats,
     write_reports,
     clean_cache_paths,
     apply_plan,
@@ -25,6 +26,7 @@ def _phase_label(phase: str) -> str:
         "scan": "Сканирование",
         "scan_done": "Сканирование",
         "duplicate": "Проверка дубликатов",
+        "system_apps": "Анализ установленных приложений",
         "analyze": "Анализ",
         "done": "Анализ",
     }.get(phase, phase)
@@ -77,11 +79,13 @@ def _build_bar(ratio: float, width: int = 40) -> str:
 def _overall_ratio(phase: str, phase_ratio: float) -> float:
     p = min(1.0, max(0.0, phase_ratio))
     if phase in {"scan", "scan_done"}:
-        return 0.72 * p
+        return 0.65 * p
     if phase == "duplicate":
-        return 0.72 + 0.13 * p
+        return 0.65 + 0.12 * p
+    if phase == "system_apps":
+        return 0.77 + 0.10 * p
     if phase in {"analyze", "done"}:
-        return 0.85 + 0.15 * p
+        return 0.87 + 0.13 * p
     return p
 
 
@@ -177,7 +181,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
         state["total_bytes"] = getattr(event, "total_bytes", None)
 
         now = time.time()
-        if event.phase in {"scan", "duplicate", "analyze"} and (now - last_render["ts"]) < 1.0:
+        if event.phase in {"scan", "duplicate", "system_apps", "analyze"} and (now - last_render["ts"]) < 1.0:
             return
         last_render["ts"] = now
         _render_dashboard(state, started)
@@ -187,13 +191,27 @@ def cmd_scan(args: argparse.Namespace) -> int:
     print()
 
     if args.top > 0:
-        candidates = candidates[: args.top]
+        must_keep = [c for c in candidates if c.target_type in {"application", "application_uninstall"}]
+        normal = [c for c in candidates if c.target_type not in {"application", "application_uninstall"}]
+        keep_n = max(0, args.top - len(must_keep))
+        candidates = must_keep + normal[:keep_n]
 
-    json_report, txt_report = write_reports(candidates, stats, args.output_dir)
+    report_stats = ScanStats(
+        scanned_files=stats.scanned_files,
+        selected_candidates=len(candidates),
+        total_candidate_size_mb=round(sum(c.size_mb for c in candidates), 2),
+        skipped_paths=stats.skipped_paths,
+        errors=stats.errors,
+    )
+    json_report, txt_report = write_reports(candidates, report_stats, args.output_dir)
 
     print(f"Просканировано файлов: {stats.scanned_files}")
     print(f"Кандидатов к удалению: {len(candidates)}")
-    print(f"Потенциально можно освободить: {sum(c.size_mb for c in candidates):.2f} MB")
+    print(
+        "Потенциально можно освободить: "
+        f"{report_stats.total_candidate_size_mb:.2f} MB "
+        f"({report_stats.total_candidate_size_mb / 1024:.2f} GB)"
+    )
     print(f"Отчет (JSON): {json_report}")
     print(f"Отчет (TXT):  {txt_report}")
     print("Подсказка: отметьте в JSON поле selected=true и запустите apply-plan.")
@@ -209,7 +227,7 @@ def cmd_clean_cache(args: argparse.Namespace) -> int:
     print(f"Режим: {mode}")
     print(f"Файлов к удалению/удалено: {result['deleted_files']}")
     print(f"Пустых папок удалено: {result['deleted_dirs']}")
-    print(f"Освобождено: {result['freed_mb']:.2f} MB")
+    print(f"Освобождено: {result['freed_mb']:.2f} MB ({result['freed_mb'] / 1024:.2f} GB)")
     print(f"Пропущено: {result['skipped']}, ошибок: {result['errors']}")
     return 0
 
@@ -221,7 +239,11 @@ def cmd_apply_plan(args: argparse.Namespace) -> int:
     mode = "РЕАЛЬНОЕ удаление" if args.execute else "dry-run"
     print(f"Режим: {mode}")
     print(f"Выбрано файлов: {result['selected_for_delete']}")
-    print(f"Потенциально/фактически освобождено: {result['freed_mb']:.2f} MB")
+    print(f"Требуют удаления через деинсталлятор: {result.get('manual_only', 0)}")
+    print(
+        "Потенциально/фактически освобождено: "
+        f"{result['freed_mb']:.2f} MB ({result['freed_mb'] / 1024:.2f} GB)"
+    )
     print(f"Не найдено: {result['missing']}, ошибок: {result['errors']}")
     return 0
 

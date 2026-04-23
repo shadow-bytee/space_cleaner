@@ -87,16 +87,17 @@ def apply_plan(plan_path: str | Path, execute: bool = False) -> dict:
     if not path.exists():
         raise FileNotFoundError(f"План не найден: {path}")
 
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
     candidates = data.get("candidates", [])
 
     removed = 0
     freed_bytes = 0
     missing = 0
     errors = 0
+    manual_only = 0
 
     def get_path_size(target: str, target_type: str) -> int:
-        if target_type == "directory":
+        if target_type in {"directory", "application"}:
             total = 0
             for root, _, files in os.walk(target):
                 for name in files:
@@ -115,6 +116,9 @@ def apply_plan(plan_path: str | Path, execute: bool = False) -> dict:
         target_type = item.get("target_type", "file")
         if not target_path:
             continue
+        if target_type == "application_uninstall":
+            manual_only += 1
+            continue
 
         try:
             size = get_path_size(target_path, target_type)
@@ -123,7 +127,7 @@ def apply_plan(plan_path: str | Path, execute: bool = False) -> dict:
 
         if execute:
             try:
-                if target_type == "directory":
+                if target_type in {"directory", "application"}:
                     shutil.rmtree(target_path)
                 else:
                     os.remove(target_path)
@@ -140,6 +144,7 @@ def apply_plan(plan_path: str | Path, execute: bool = False) -> dict:
     return {
         "execute": execute,
         "selected_for_delete": removed,
+        "manual_only": manual_only,
         "freed_mb": round(freed_bytes / (1024 * 1024), 2),
         "missing": missing,
         "errors": errors,

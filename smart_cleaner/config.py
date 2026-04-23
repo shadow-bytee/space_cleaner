@@ -21,8 +21,13 @@ class AppConfig:
     cache_cleanup_paths: list[str]
     ignore_file_patterns: list[str] = field(default_factory=list)
     bulk_delete_dir_patterns: list[str] = field(default_factory=list)
+    system_app_scan_paths: list[str] = field(default_factory=list)
     min_size_mb: int = 20
     min_days_unused: int = 30
+    size_only_min_days_unused: int = 14
+    min_file_days_unused: int = 30
+    app_unused_days_threshold: int = 30
+    app_min_size_mb: int = 500
     min_score: int = 40
     cleanup_min_age_days: int = 2
     max_files: int = 0
@@ -88,6 +93,10 @@ def default_config() -> AppConfig:
         bulk_delete_dir_patterns=[
             "*/unity/*/library",
             "*/__pycache__",
+        ],
+        system_app_scan_paths=[
+            "C:\\Program Files",
+            "C:\\Program Files (x86)",
         ],
     )
 

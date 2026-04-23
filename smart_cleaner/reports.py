@@ -24,6 +24,7 @@ def write_reports(
             "scanned_files": stats.scanned_files,
             "selected_candidates": stats.selected_candidates,
             "total_candidate_size_mb": stats.total_candidate_size_mb,
+            "total_candidate_size_gb": round(stats.total_candidate_size_mb / 1024, 2),
             "skipped_paths": stats.skipped_paths,
             "errors": stats.errors,
         },
@@ -36,16 +37,26 @@ def write_reports(
         "=" * 54,
         f"Просканировано файлов: {stats.scanned_files}",
         f"Кандидатов: {stats.selected_candidates}",
-        f"Потенциально освободится: {stats.total_candidate_size_mb:.2f} MB",
+        f"Потенциально освободится: {stats.total_candidate_size_mb:.2f} MB ({stats.total_candidate_size_mb / 1024:.2f} GB)",
         f"Пропущено защищенных путей: {stats.skipped_paths}",
         f"Ошибок доступа: {stats.errors}",
+        "",
+        f"APP (удаление папки приложения): {sum(1 for c in candidates if c.target_type == 'application')}",
+        f"UNIN (удаление через деинсталлятор): {sum(1 for c in candidates if c.target_type == 'application_uninstall')}",
         "",
         "Топ-кандидаты:",
     ]
 
     for i, c in enumerate(candidates, start=1):
         reason_text = "; ".join(c.reasons)
-        kind = "DIR " if c.target_type == "directory" else "FILE"
+        if c.target_type == "directory":
+            kind = "DIR "
+        elif c.target_type == "application":
+            kind = "APP "
+        elif c.target_type == "application_uninstall":
+            kind = "UNIN"
+        else:
+            kind = "FILE"
         lines.append(
             f"{i:03}. {kind} | score={c.score:3d} | {c.size_mb:8.2f} MB | {c.days_unused:4d} дней | {c.path}"
         )

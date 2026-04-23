@@ -34,6 +34,13 @@ python disc_scanner.py apply-plan --plan reports/deletion_suggestions.json --exe
 - `protected_paths` - что никогда не трогать
 - `cache_cleanup_paths` - папки для очистки кэша
 - `ignore_file_patterns` - маски файлов, которые не предлагать к удалению (например `*.sys`)
-- `bulk_delete_dir_patterns` - маски папок, которые предлагать удалять целиком (например Unity `Library`, `__pycache__`)
+- `bulk_delete_dir_patterns` - маски папок-кэшей, которые предлагать удалять целиком (например Unity `Library`, `__pycache__`)
+- `system_app_scan_paths` - пути для анализа установленных приложений (например `Program Files`), которые предлагаются к удалению через деинсталлятор
 - пороги `min_score`, `min_size_mb`, `min_days_unused`
+- `size_only_min_days_unused` - если файл попадает только из-за размера, он должен не использоваться минимум N дней (по умолчанию 14)
+- `min_file_days_unused` - минимальный возраст для обычных файлов (по умолчанию 30 дней; для cache/junk действует мягче)
+- `app_unused_days_threshold` - через сколько дней неактивности предлагать удаление приложения целиком
+- `app_min_size_mb` - минимальный размер папки приложения для такого предложения
 - `max_files` - лимит файлов (используется только если `scan_entire_disk=false`)
+
+Примечание: кандидаты типа `application_uninstall` не удаляются автоматически через `apply-plan` — для них выводится счетчик ручных действий, удаляй такие приложения через штатный деинсталлятор.

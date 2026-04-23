@@ -53,6 +53,13 @@ class FileEntry:
     atime: float
 
 
+@dataclass
+class DirEntry:
+    total_size: int = 0
+    latest_atime: float = 0.0
+    has_exe: bool = False
+
+
 
 def _normalize(path: str) -> str:
     return os.path.normcase(os.path.normpath(path))
@@ -66,9 +73,30 @@ def _is_under(path: str, maybe_parent: str) -> bool:
 
 
 
+def _is_under_any(path: str, roots: set[str]) -> bool:
+    current = _normalize(path)
+    while True:
+        if current in roots:
+            return True
+        parent = os.path.dirname(current)
+        if parent == current:
+            return False
+        current = parent
+
+
+
 def _is_protected(path: str, cfg: AppConfig) -> bool:
     return any(_is_under(path, protected) for protected in cfg.protected_paths)
 
+
+
+def _infer_app_root_from_path(path: str) -> str | None:
+    markers = {"res", "packages", "updates", "bin", "win64", "win32", "assets", "library"}
+    parts = Path(path).parts
+    for idx, part in enumerate(parts):
+        if part.lower() in markers and idx > 1:
+            return str(Path(*parts[:idx]))
+    return None
 
 
 def _to_match_path(path: str) -> str:
@@ -104,6 +132,34 @@ def _collect_dir_stats(root: str, cfg: AppConfig) -> tuple[int, int]:
                 continue
     return total_size, file_count
 
+
+
+def _collect_dir_usage(root: str, cfg: AppConfig, allow_protected: bool = False) -> tuple[int, int, float, bool]:
+    total_size = 0
+    file_count = 0
+    latest_atime = 0.0
+    has_exe = False
+    for sub_root, dirs, files in os.walk(root):
+        if not allow_protected and _is_protected(sub_root, cfg):
+            dirs[:] = []
+            continue
+
+        if not allow_protected:
+            dirs[:] = [d for d in dirs if not _is_protected(os.path.join(sub_root, d), cfg)]
+        for name in files:
+            path = os.path.join(sub_root, name)
+            if (not allow_protected) and _is_protected(path, cfg):
+                continue
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            total_size += st.st_size
+            file_count += 1
+            latest_atime = max(latest_atime, st.st_atime)
+            if Path(path).suffix.lower() == ".exe":
+                has_exe = True
+    return total_size, file_count, latest_atime, has_exe
 
 
 def _hash_head(path: str, bytes_to_read: int = 1024 * 1024) -> str:
@@ -173,6 +229,7 @@ def scan_candidates(
     errors = 0
     candidates: list[TrashCandidate] = []
     size_buckets: dict[int, list[FileEntry]] = {}
+    dir_stats: dict[str, DirEntry] = {}
 
     file_limit: int | None = None
     if not cfg.scan_entire_disk and cfg.max_files > 0:
@@ -193,7 +250,7 @@ def scan_candidates(
 
             dirs[:] = [d for d in dirs if not _is_protected(os.path.join(current_root, d), cfg)]
 
-            # Directories matching these patterns are better removed as a whole.
+            # Cache-like directories can be proposed as a single removal unit.
             if _match_any(current_root, cfg.bulk_delete_dir_patterns):
                 try:
                     dir_stat = os.stat(current_root)
@@ -245,6 +302,12 @@ def scan_candidates(
                     FileEntry(path=path, size=stat.st_size, atime=stat.st_atime)
                 )
 
+                d = dir_stats.setdefault(current_root, DirEntry())
+                d.total_size += stat.st_size
+                d.latest_atime = max(d.latest_atime, stat.st_atime)
+                if Path(path).suffix.lower() == ".exe":
+                    d.has_exe = True
+
                 if progress_cb and scanned % progress_interval == 0:
                     progress_cb(
                         ProgressEvent(
@@ -272,6 +335,39 @@ def scan_candidates(
                 total_bytes=total_bytes if total_bytes > 0 else None,
             )
         )
+
+    # Build "application-like" candidates: folders containing EXE and not used recently.
+    app_roots_norm: set[str] = set()
+    app_min_size_bytes = cfg.app_min_size_mb * 1024 * 1024
+    app_dirs = [path for path, info in dir_stats.items() if info.has_exe]
+    app_dirs.sort(key=len)  # Prefer higher-level app root, avoid nested duplicates.
+
+    for dir_path in app_dirs:
+        norm = _normalize(dir_path)
+        if _is_under_any(norm, app_roots_norm):
+            continue
+
+        app_size, _, app_latest_atime, _ = _collect_dir_usage(dir_path, cfg)
+        if app_size < app_min_size_bytes or app_latest_atime <= 0:
+            continue
+
+        days_unused_dir = int((time.time() - app_latest_atime) // 86400)
+        if days_unused_dir < cfg.app_unused_days_threshold:
+            continue
+
+        score, _, reasons = _score(dir_path, app_size, app_latest_atime, False, cfg)
+        reasons.append("похоже на приложение: давно не использовалось")
+        candidates.append(
+            TrashCandidate(
+                path=dir_path,
+                size_mb=round(app_size / (1024 * 1024), 2),
+                days_unused=days_unused_dir,
+                score=max(score, cfg.min_score + 10),
+                reasons=reasons,
+                target_type="application",
+            )
+        )
+        app_roots_norm.add(norm)
 
     duplicate_fingerprints: dict[tuple[int, str], int] = {}
     hash_cache: dict[str, str] = {}
@@ -336,6 +432,7 @@ def scan_candidates(
             path = entry.path
             size = entry.size
             atime = entry.atime
+            days_unused = int((time.time() - atime) // 86400)
 
             dup_count = 1
             if len(same_size_entries) > 1 and size >= 1024 * 1024:
@@ -351,14 +448,22 @@ def scan_candidates(
 
             score, days_unused, reasons = _score(path, size, atime, dup_count > 1, cfg)
             size_mb = size / (1024 * 1024)
-
             likely_junk = any(k in path.lower() for k in [kw.lower() for kw in cfg.junk_path_keywords])
             ext = Path(path).suffix.lower()
             direct_junk_signal = likely_junk or ext in cfg.junk_extensions
             tiny_file = size_mb < 1.0
+
+            should_skip = False
             if _match_any(path, cfg.ignore_file_patterns):
-                continue
-            if (
+                should_skip = True
+            if _is_under_any(path, app_roots_norm):
+                should_skip = True
+
+            required_days = 7 if direct_junk_signal else cfg.min_file_days_unused
+            if days_unused < required_days:
+                should_skip = True
+
+            if not should_skip and (
                 (score >= cfg.min_score and (not tiny_file or direct_junk_signal))
                 or (size_mb >= cfg.min_size_mb and days_unused >= cfg.min_days_unused)
                 or (direct_junk_signal and days_unused >= 7)
@@ -388,18 +493,144 @@ def scan_candidates(
                     )
                 )
 
+    # Collapse many old file suggestions into a single application suggestion.
+    grouped_apps: dict[str, dict[str, float | int]] = {}
+    for c in candidates:
+        if c.target_type != "file":
+            continue
+        if c.days_unused < cfg.app_unused_days_threshold:
+            continue
+        app_root = _infer_app_root_from_path(c.path)
+        if not app_root:
+            continue
+        if _is_protected(app_root, cfg):
+            continue
+        key = _normalize(app_root)
+        item = grouped_apps.setdefault(
+            key,
+            {
+                "path": app_root,
+                "size_mb": 0.0,
+                "count": 0,
+                "min_days_unused": 10_000,
+            },
+        )
+        item["size_mb"] += c.size_mb
+        item["count"] += 1
+        if c.days_unused < item["min_days_unused"]:
+            item["min_days_unused"] = c.days_unused
+
+    app_from_files: list[TrashCandidate] = []
+    app_roots_from_files: set[str] = set()
+    for key, item in grouped_apps.items():
+        size_mb = float(item["size_mb"])
+        count = int(item["count"])
+        min_days = int(item["min_days_unused"])
+        if count < 20:
+            continue
+        if size_mb < cfg.app_min_size_mb:
+            continue
+        approx_atime = time.time() - (min_days * 86400)
+        score, _, reasons = _score(str(item["path"]), int(size_mb * 1024 * 1024), approx_atime, False, cfg)
+        reasons.append(f"много крупных файлов приложения ({count} шт.), давно не использовалось")
+        app_from_files.append(
+            TrashCandidate(
+                path=str(item["path"]),
+                size_mb=round(size_mb, 2),
+                days_unused=min_days,
+                score=max(score, cfg.min_score + 20),
+                reasons=reasons,
+                target_type="application",
+            )
+        )
+        app_roots_from_files.add(key)
+
+    if app_from_files:
+        filtered: list[TrashCandidate] = []
+        for c in candidates:
+            if c.target_type == "file" and _is_under_any(c.path, app_roots_from_files):
+                continue
+            filtered.append(c)
+        filtered.extend(app_from_files)
+        candidates = filtered
+
+    # Optional read-only scan of Program Files-like locations:
+    # propose uninstall actions, not direct file/folder deletion.
+    system_app_candidates: list[TrashCandidate] = []
+    system_roots = [p for p in cfg.system_app_scan_paths if p and os.path.exists(p)]
+    system_total_children = 0
+    cached_children: list[str] = []
+    for base in system_roots:
+        try:
+            children = [entry.path for entry in os.scandir(base) if entry.is_dir(follow_symlinks=False)]
+        except OSError:
+            continue
+        cached_children.extend(children)
+        system_total_children += len(children)
+
+    checked = 0
+    for child in cached_children:
+        checked += 1
+        if progress_cb and checked % 20 == 0:
+            progress_cb(
+                ProgressEvent(
+                    phase="system_apps",
+                    processed=checked,
+                    total=system_total_children if system_total_children > 0 else None,
+                    current_path=child,
+                )
+            )
+
+        size_bytes, _, latest_atime, has_exe = _collect_dir_usage(child, cfg, allow_protected=True)
+        if not has_exe:
+            continue
+        if size_bytes < cfg.app_min_size_mb * 1024 * 1024:
+            continue
+        if latest_atime <= 0:
+            continue
+        days_unused = int((time.time() - latest_atime) // 86400)
+        if days_unused < cfg.app_unused_days_threshold:
+            continue
+
+        score, _, reasons = _score(child, size_bytes, latest_atime, False, cfg)
+        reasons.append("системная папка приложения: рекомендуется удаление через деинсталлятор")
+        system_app_candidates.append(
+            TrashCandidate(
+                path=child,
+                size_mb=round(size_bytes / (1024 * 1024), 2),
+                days_unused=days_unused,
+                score=max(score, cfg.min_score + 20),
+                reasons=reasons,
+                target_type="application_uninstall",
+            )
+        )
+
+    if progress_cb and system_total_children > 0:
+        progress_cb(
+            ProgressEvent(
+                phase="system_apps",
+                processed=system_total_children,
+                total=system_total_children,
+                current_path="",
+            )
+        )
+
+    if system_app_candidates:
+        candidates.extend(system_app_candidates)
+
     if progress_cb:
         progress_cb(
             ProgressEvent(
                 phase="done",
-                processed=analyzed,
-                total=total_for_analysis,
-                processed_bytes=analyzed_bytes,
+                processed=1,
+                total=1,
+                current_path="",
+                processed_bytes=scanned_bytes,
                 total_bytes=scanned_bytes if scanned_bytes > 0 else None,
             )
         )
 
-    candidates.sort(key=lambda c: (c.score, c.size_mb), reverse=True)
+    candidates.sort(key=lambda c: (c.size_mb, c.score), reverse=True)
     total_size = round(sum(c.size_mb for c in candidates), 2)
     stats = ScanStats(
         scanned_files=scanned,
