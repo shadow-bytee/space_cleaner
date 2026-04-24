@@ -221,14 +221,21 @@ def cmd_scan(args: argparse.Namespace) -> int:
 
 def cmd_clean_cache(args: argparse.Namespace) -> int:
     cfg = load_or_create_config(args.config)
-    result = clean_cache_paths(cfg, execute=args.execute)
+    result = clean_cache_paths(cfg, execute=args.execute, full_disk_scan=not args.basic_only)
 
     mode = "РЕАЛЬНОЕ удаление" if args.execute else "dry-run"
     print(f"Режим: {mode}")
+    print(f"Полный проход по дискам: {'включен' if result['full_disk_scan'] else 'выключен'}")
+    print(f"Просканировано файлов: {result['scanned_files']}")
     print(f"Файлов к удалению/удалено: {result['deleted_files']}")
     print(f"Пустых папок удалено: {result['deleted_dirs']}")
     print(f"Освобождено: {result['freed_mb']:.2f} MB ({result['freed_mb'] / 1024:.2f} GB)")
     print(f"Пропущено: {result['skipped']}, ошибок: {result['errors']}")
+    print(
+        "Детали: "
+        f"базовая очистка файлов={result['base_cleanup']['deleted_files']}, "
+        f"глубокая очистка файлов={result['deep_cleanup']['deleted_files']}"
+    )
     return 0
 
 
@@ -266,11 +273,19 @@ def build_parser() -> argparse.ArgumentParser:
     scan_parser.add_argument("--top", type=int, default=500, help="Сколько топ-кандидатов сохранить")
     scan_parser.set_defaults(func=cmd_scan)
 
-    clean_parser = subparsers.add_parser("clean-cache", help="Очистить кеш-папки из конфига")
+    clean_parser = subparsers.add_parser(
+        "clean-cache",
+        help="Очистить кеш, временные и мусорные файлы (включая полный проход по дискам)",
+    )
     clean_parser.add_argument(
         "--execute",
         action="store_true",
         help="Включить реальное удаление (без флага выполняется dry-run)",
+    )
+    clean_parser.add_argument(
+        "--basic-only",
+        action="store_true",
+        help="Только базовая очистка cache_cleanup_paths без полного прохода по scan_roots",
     )
     clean_parser.set_defaults(func=cmd_clean_cache)
 

@@ -5,6 +5,7 @@
 ## Возможности
 - Умное сканирование с приоритетом удаления (score)
 - Эвристики: размер, возраст, cache/temp пути, мусорные расширения, вероятные дубликаты
+- Расширенная очистка `clean-cache`: базовые cache-папки + полный проход по дискам (`scan_roots`) с поиском временных, cache и junk файлов
 - Экран прогресса с обновлением раз в секунду: отдельный прогресс этапа + общий прогресс, ETA, скорость, текущий путь
 - Ускоренная проверка дубликатов (параллельное хеширование в несколько потоков)
 - Отдельный файл-предложение на удаление:
@@ -17,6 +18,7 @@
 python disc_scanner.py scan
 python disc_scanner.py clean-cache
 python disc_scanner.py clean-cache --execute
+python disc_scanner.py clean-cache --basic-only
 python disc_scanner.py apply-plan --plan reports/deletion_suggestions.json
 python disc_scanner.py apply-plan --plan reports/deletion_suggestions.json --execute
 ```
@@ -33,6 +35,9 @@ python disc_scanner.py apply-plan --plan reports/deletion_suggestions.json --exe
 - `scan_entire_disk` - `true` = сканировать без лимита по количеству файлов
 - `protected_paths` - что никогда не трогать
 - `cache_cleanup_paths` - папки для очистки кэша
+- `cleanup_scan_entire_disk` - включать ли полный проход `clean-cache` по `scan_roots`
+- `cleanup_dir_keywords` - имена/префиксы папок, которые считать cache/temp-похожими при глубокой очистке
+- `cleanup_extra_junk_extensions` - дополнительные расширения для удаления в режиме очистки
 - `ignore_file_patterns` - маски файлов, которые не предлагать к удалению (например `*.sys`)
 - `bulk_delete_dir_patterns` - маски папок-кэшей, которые предлагать удалять целиком (например Unity `Library`, `__pycache__`)
 - `system_app_scan_paths` - пути для анализа установленных приложений (например `Program Files`), которые предлагаются к удалению через деинсталлятор

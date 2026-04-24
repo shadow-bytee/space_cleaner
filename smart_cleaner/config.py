@@ -30,6 +30,9 @@ class AppConfig:
     app_min_size_mb: int = 500
     min_score: int = 40
     cleanup_min_age_days: int = 2
+    cleanup_scan_entire_disk: bool = True
+    cleanup_dir_keywords: list[str] = field(default_factory=list)
+    cleanup_extra_junk_extensions: list[str] = field(default_factory=list)
     max_files: int = 0
     scan_entire_disk: bool = True
 
@@ -97,6 +100,24 @@ def default_config() -> AppConfig:
         system_app_scan_paths=[
             "C:\\Program Files",
             "C:\\Program Files (x86)",
+        ],
+        cleanup_scan_entire_disk=True,
+        cleanup_dir_keywords=[
+            "cache",
+            "temp",
+            "tmp",
+            "__pycache__",
+            "npm-cache",
+            "thumbnails",
+            "crashdumps",
+            "shadercache",
+        ],
+        cleanup_extra_junk_extensions=[
+            ".etl",
+            ".mdmp",
+            ".hdmp",
+            ".gid",
+            ".chk",
         ],
     )
 
